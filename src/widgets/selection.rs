@@ -14,15 +14,9 @@ pub fn paint_selection(ui: &Ui, tile: Rect, selected: bool, mixed: bool) {
     let center = tile.center();
     let radius = size::selection() / 2.0;
     let blue = color::blue();
-    ui.painter().circle_filled(
-        center,
-        radius,
-        if selected && !mixed {
-            blue
-        } else {
-            Color32::from_black_alpha(178)
-        },
-    );
+    if selected && !mixed {
+        ui.painter().circle_filled(center, radius, blue);
+    }
     if mixed {
         let points = (0..=32)
             .map(|i| {

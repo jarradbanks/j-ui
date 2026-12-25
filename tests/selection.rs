@@ -93,3 +93,43 @@ fn tall_search_clear_reports_change_and_returns_focus() {
             .is_focused()
     );
 }
+
+#[test]
+fn circle_selection_only_fills_the_selected_area() {
+    if !j_ui::test_support::gpu() {
+        return;
+    }
+    for (name, palette) in j_ui::themes::BUILT_IN {
+        for scale in [1.0, 1.5] {
+            let mut fresh = true;
+            let mut harness = Harness::builder()
+                .with_size([120.0, 48.0])
+                .with_pixels_per_point(scale)
+                .wgpu()
+                .build_ui(move |ui| {
+                    if j_ui::test_support::install_theme(ui, &mut fresh) {
+                        j_ui::themes::apply(ui.ctx(), &palette);
+                        return;
+                    }
+                    ui.painter().rect_filled(ui.max_rect(), 0, palette.panel);
+                    for (x, selected, mixed) in
+                        [(24., false, false), (60., true, false), (96., false, true)]
+                    {
+                        let tile = egui::Rect::from_center_size(egui::pos2(x, 24.), vec2(20., 20.));
+                        j_ui::widgets::paint_selection(ui, tile, selected, mixed);
+                    }
+                });
+            harness.run();
+            let image = harness.render().unwrap();
+            for (x, expected) in [
+                (24., palette.panel),
+                (60., palette.blue),
+                (92., palette.blue),
+                (100., palette.panel),
+            ] {
+                let pixel = image.get_pixel((x * scale) as u32, (24. * scale) as u32);
+                assert_eq!(pixel.0, expected.to_array(), "{name} {scale}x at {x}");
+            }
+        }
+    }
+}
