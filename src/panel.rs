@@ -160,7 +160,7 @@ impl<'a> Panel<'a> {
             Header::Title(title) => {
                 let left = header.left() + space::panel_inset();
                 let galley = fit_text(ui, title, theme::panel_title(), color::ink(), right - left);
-                let pos = text_pos(&galley, left, header.center().y);
+                let pos = text_pos(ui, &galley, left, header.center().y);
                 paint_fit(ui, pos, galley, color::ink());
             }
             Header::Tabs { labels, active } => {

@@ -446,7 +446,7 @@ impl Widget for Button<'_> {
         }
         if has_label {
             ui.painter().galley_with_override_text_color(
-                text_pos(&galley, x, rect.center().y),
+                text_pos(ui, &galley, x, rect.center().y),
                 galley,
                 ink,
             );
@@ -689,9 +689,8 @@ impl Widget for TextInput<'_> {
                     None => edit,
                 };
                 if self.rows == 1 {
-                    // A stable capital keeps the baseline fixed while the value changes.
-                    let metrics = ui.painter().layout_no_wrap('H'.into(), theme::body(), ink);
-                    let offset = row / 2.0 - metrics.mesh_bounds.center().y;
+                    let format = egui::TextFormat::simple(theme::body(), ink);
+                    let offset = row / 2.0 - capital_center(ui, format);
                     let edit_rect = edit_rect.translate(vec2(0.0, offset));
                     place(ui, edit_rect, |ui: &mut Ui| ui.add_enabled(!disabled, edit))
                 } else {
@@ -1022,21 +1021,26 @@ pub fn paint_fit(ui: &Ui, pos: egui::Pos2, galley: Arc<Galley>, color: Color32) 
 
 /// Paints `galley` left-aligned at `x`, centred on `y`.
 pub(crate) fn paint_left(ui: &Ui, x: f32, y: f32, galley: Arc<Galley>, color: Color32) {
-    let pos = text_pos(&galley, x, y);
+    let pos = text_pos(ui, &galley, x, y);
     ui.painter().galley(pos, galley, color);
 }
 
-/// Keeps the visible ink centered even when the font's line metrics are asymmetric.
-pub(crate) fn text_pos(galley: &Galley, x: f32, y: f32) -> egui::Pos2 {
-    let center = if galley.mesh_bounds.is_finite() {
-        galley.mesh_bounds.center().y
-    } else {
-        galley.size().y / 2.0
+// A fixed capital keeps descenders and accents from moving the baseline.
+fn capital_center(ui: &Ui, format: egui::TextFormat) -> f32 {
+    let job = LayoutJob::simple_format('H'.into(), format);
+    ui.painter().layout_job(job).mesh_bounds.center().y
+}
+
+/// Centers a single line by its capitals and wrapped text as a block.
+pub(crate) fn text_pos(ui: &Ui, galley: &Galley, x: f32, y: f32) -> egui::Pos2 {
+    let center = match galley.job.sections.first() {
+        Some(section) if galley.rows.len() == 1 => capital_center(ui, section.format.clone()),
+        _ => galley.size().y / 2.0,
     };
     pos2(x, y - center)
 }
 
-/// Single-line ink centered vertically; horizontal alignment keeps the advance width.
+/// Horizontal alignment uses the advance width.
 fn paint_text(
     ui: &Ui,
     at: egui::Pos2,
@@ -1595,10 +1599,7 @@ impl<'a> Segmented<'a> {
 
 impl Widget for Segmented<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let font = match self.names {
-            Some(_) => theme::icon_font(),
-            None => theme::body_strong(),
-        };
+        let font = theme::body_strong();
         let (pad, gap, side) = if self.pills {
             (0.0, space::S4, space::button_pad())
         } else {
@@ -1718,7 +1719,9 @@ impl Widget for Segmented<'_> {
                 _ => color::ink_2(),
             };
             let ink = motion::color(ui.ctx(), seg_response.id.with("ink"), ink);
-            if self.pills || self.width.is_some() {
+            if self.names.is_some() {
+                paint_icon(ui.painter(), seg.center(), option, ink);
+            } else if self.pills || self.width.is_some() {
                 let text = fit_text(
                     ui,
                     option,

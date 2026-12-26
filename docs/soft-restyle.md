@@ -88,11 +88,12 @@ pixel-identical Chromium rendering:
 - Chromium and egui use different font rasterizers and fractional positioning.
   The native fixture rounds panel/row geometry to physical pixels; cumulative
   panel positions can differ by a few pixels over the full 2980-point page.
-  Figtree text metrics and line breaking can differ slightly. Painted control
-  labels now center their visible ink. Rendered checks cover 15 labels across
-  buttons, selections, menus, navigation, panels, badges and notice actions:
-  visual bounds stay within 0.5 physical pixels of center, and raster bounds
-  within 1. TextInput separately verifies stability under artificial font offsets.
+  Figtree text metrics and line breaking can differ slightly. Single-line labels
+  center a capital H in the first section's text format. Descenders extend below
+  the shared baseline. Rendered checks cover 15 labels across buttons, selections,
+  menus, navigation, panels, badges and notice actions. A drawn H stays within
+  half a physical pixel of the control center. TextInput separately verifies
+  stability under artificial font offsets.
 - Native icons retain the shared Lucide font and visible-glyph centering. The
   prototype uses inline SVGs. In particular, the empty-state folder uses the
   existing font stroke instead of the prototype's thinner 1.5 SVG stroke, and
@@ -115,7 +116,7 @@ in the shared implementation:
 
 | Finding | Correction and proof |
 | --- | --- |
-| Painted labels sat low | `text_pos`, `paint_left` and `paint_text` center visible glyph ink. Buttons, segments, pills, checkbox/radio/toggle labels, dropdown/menu values, panel titles, tabs, navigation and badges use the shared path. The 15-label geometry/pixel check passes at 1280×800 and 1920×1080 at 100% and 150%; toast/banner action ink is within 1 point of its message. |
+| Labels shifted with descenders | `text_pos` centers a capital H using the label's font, line height and vertical alignment. Segments, pills, tabs, menu labels and shortcuts, and notice messages and actions share a baseline within each row at 100%, 125% and 150%. The 15-label check covers 1280×800 and 1920×1080. |
 | High Contrast separation | A semantic outline restores panel/card/control edges. Selected fills use `#626262`: at least 3:1 against Panel and Raised, and 4.5:1 for text. Pixel checks cover panel boundaries, hovered button outlines and selected button/segment/menu/rail fills at both scales. |
 | Segment width | Round each segment's natural width instead of rounding up. Grid/List/Detail measures 179 points at 100% (within one point at 150%). |
 | Missing transitions | Shared 120ms CSS-ease color interpolation covers fields and focus rings, segments/pills, tabs, rail/menu/table rows, checkboxes/radio/toggles and buttons. Tests render intermediate and settled colors, exercise reversal and reduced motion, and confirm the CSS easing midpoint. |
