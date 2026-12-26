@@ -18,9 +18,11 @@ geometry. Consumer font and density adapters remain independent.
 | Display / headline / title / body / small | 28 / 20 / 16 / 14 / 12 |
 
 Figtree uses weights 400, 500 and 600. SemiBold headings have -0.01em tracking.
-Use `theme::text` for paragraph leading and headings. Painted control labels
-center their visible ink, including when a font has asymmetric line metrics. Figtree has frozen tabular figures; Inter and
-locale-specific Noto fonts provide the existing script fallbacks.
+Use `theme::text` for paragraph leading and headings. Center a capital H in the
+label's text format so single-line labels share a baseline, even when some
+letters extend below it. Center icons by their visible shape. Figtree has
+frozen tabular figures. Inter and locale-specific Noto fonts provide the
+existing script fallbacks.
 
 Panels and cards have no visible border. Fields use Ground, secondary buttons
 use the selection fill, and menus/dialogs/toasts use Raised with the overlay

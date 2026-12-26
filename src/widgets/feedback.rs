@@ -169,32 +169,35 @@ impl Notice<'_> {
             ui.painter()
                 .add(border(ui, rect, self.corner, color::border()));
         }
-        let mid = rect.center().y;
-        let icon = pos2(rect.left() + left + size::icon() / 2.0, mid);
+        let icon = pos2(rect.left() + left + size::icon() / 2.0, rect.center().y);
         paint_icon(ui.painter(), icon, self.icon, self.icon_ink);
-        let text = Rect::from_min_size(
-            pos2(
-                icon.x + size::icon() / 2.0 + space::S8,
-                mid - message.size().y / 2.0,
-            ),
-            message.size(),
-        );
-        // A label exposes the wrapped text to accessibility, unlike painter-only copy.
-        place(ui, text, Label::new(message).selectable(false));
+        // Align the message to the button's pixel grid even for odd-height notices.
+        let row = Rect::from_center_size(rect.center(), vec2(width, size::control()))
+            .round_to_pixels(ui.pixels_per_point());
+        let mid = row.center().y;
+        let x = icon.x + size::icon() / 2.0 + space::S8;
+        let text = Rect::from_min_size(pos2(x, mid - message.size().y / 2.0), message.size());
+        // Keep the accessible label box centered independently of the painted baseline.
+        place(ui, text, |ui: &mut Ui| {
+            let label = Label::new(message).selectable(false);
+            let (pos, message, response) = label.layout_in_ui(ui);
+            response.widget_info(|| {
+                WidgetInfo::labeled(WidgetType::Label, ui.is_enabled(), self.message)
+            });
+            paint_left(ui, pos.x, mid, message, color::ink());
+            response
+        });
         let mut x = rect.right() - right;
         let dismissed = self.dismiss.map(|name| {
             x -= size::control();
-            let slot = Rect::from_min_size(
-                pos2(x, mid - size::control() / 2.0),
-                Vec2::splat(size::control()),
-            );
+            let slot = Rect::from_min_size(pos2(x, row.top()), Vec2::splat(size::control()));
             x -= space::S8;
             let button = Button::icon(icon::X, name).ink(self.icon_ink);
             place(ui, slot, button).on_hover_text(name)
         });
         let acted = action.map(|button| {
             let slot = Rect::from_min_size(
-                pos2(x - action_width, mid - size::control() / 2.0),
+                pos2(x - action_width, row.top()),
                 vec2(action_width, size::control()),
             );
             place(ui, slot, button)

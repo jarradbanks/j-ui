@@ -1,6 +1,6 @@
 //! Ink placement and contrast checks for the Soft validation corrections.
 
-use egui::{Color32, Rect, Shape, UiBuilder, pos2, vec2};
+use egui::{Color32, Rect, Shape, UiBuilder, epaint::TextShape, pos2, text::LayoutJob, vec2};
 use egui_kittest::Harness;
 use j_ui::{
     panel::Panel,
@@ -9,21 +9,76 @@ use j_ui::{
     widgets::*,
 };
 
-fn text_shapes(shape: &Shape, out: &mut Vec<egui::epaint::TextShape>) {
-    match shape {
-        Shape::Text(text) => out.push(text.clone()),
-        Shape::Vec(shapes) => shapes.iter().for_each(|shape| text_shapes(shape, out)),
-        _ => {}
+fn text_shapes<T>(h: &Harness<'_, T>) -> Vec<TextShape> {
+    fn collect(shape: &Shape, out: &mut Vec<TextShape>) {
+        match shape {
+            Shape::Text(text) => out.push(text.clone()),
+            Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, out)),
+            _ => {}
+        }
     }
+    let mut texts = Vec::new();
+    for clipped in &h.output().shapes {
+        collect(&clipped.shape, &mut texts);
+    }
+    texts
+}
+
+fn baseline_px(text: &TextShape) -> f32 {
+    let row = &text.galley.rows[0];
+    let ppp = text.galley.pixels_per_point;
+    // egui snaps the galley origin separately from the glyphs inside it.
+    (text.pos.y * ppp).round() + ((row.pos.y + row.glyphs[0].pos.y) * ppp).round()
 }
 
 #[test]
-fn painted_labels_and_notice_actions_center_their_ink() {
+fn segments_align_labels_by_baseline_and_icons_by_shape() {
+    for ppp in [1.0, 1.25, 1.5] {
+        let mut fresh = true;
+        let mut h = Harness::builder()
+            .with_pixels_per_point(ppp)
+            .build_ui_state(
+                move |ui, (row, icon)| {
+                    if test_support::install_theme(ui, &mut fresh) {
+                        ui.ctx().set_fonts(theme::fonts("ja"));
+                        return;
+                    }
+                    let labels = ["All", "Recordings", "日本語", ""];
+                    *row = ui.add(Segmented::new(&mut 0, &labels)).rect;
+                    let glyphs = [theme::icon::FOLDER];
+                    *icon = ui.add(Segmented::icons(&mut 0, &glyphs, &["Folder"])).rect;
+                },
+                (Rect::NOTHING, Rect::NOTHING),
+            );
+        h.run();
+        let (row, icon) = h.state();
+        let texts = text_shapes(&h);
+        let [all, recordings, japanese, empty, folder] = texts.as_slice() else {
+            panic!("expected four segment labels and a folder icon");
+        };
+        assert_eq!(baseline_px(all), baseline_px(recordings), "{ppp}x");
+        assert_eq!(all.pos.y, japanese.pos.y);
+        assert_eq!(all.pos.y, empty.pos.y);
+        assert!(row.contains_rect(japanese.visual_bounding_rect()));
+        assert!(row.contains(empty.pos));
+        let offset = folder.visual_bounding_rect().center() - icon.center();
+        assert!(offset.abs().max_elem() * ppp <= 0.501, "{ppp}x {offset:?}");
+        if ppp == 1.25 {
+            assert_eq!((row.center().y * ppp).fract(), 0.5);
+        }
+    }
+    println!(
+        "PASSED All/Recordings baseline, Japanese and empty labels, and icon centering at 100%/125%/150%"
+    );
+}
+
+#[test]
+fn painted_labels_center_capitals_and_share_row_baselines() {
     if !test_support::gpu() {
         return;
     }
     for viewport in [[1280.0, 800.0], [1920.0, 1080.0]] {
-        for ppp in [1.0, 1.5] {
+        for ppp in [1.0, 1.25, 1.5] {
             let mut fresh = true;
             let mut h = Harness::builder()
                 .with_size(viewport)
@@ -48,7 +103,7 @@ fn painted_labels_and_notice_actions_center_their_ink() {
                             ui.add(Segmented::new(&mut 0, &["Grid", "List", "Detail"]))
                                 .rect,
                         ));
-                        expected.push(("All", ui.add(Pills::new(&mut 0, &["All", "Video"])).rect));
+                        expected.push(("All", ui.add(Pills::new(&mut 0, &["All", "Images"])).rect));
                         expected.push((
                             "Loop Playback",
                             ui.add(Checkbox::new(&mut true, "Loop Playback")).rect,
@@ -79,6 +134,7 @@ fn painted_labels_and_notice_actions_center_their_ink() {
                             "Ready",
                             ui.add(Badge::new("Ready").tone(Tone::Success)).rect,
                         ));
+                        expected.push(("H", ui.add(Button::secondary("H").small()).rect));
                         let panel = Rect::from_min_size(pos2(500.0, 24.0), vec2(400.0, 180.0));
                         ui.scope_builder(UiBuilder::new().max_rect(panel), |ui| {
                             Panel::titled("Buttons").show(ui, |_| {});
@@ -106,22 +162,29 @@ fn painted_labels_and_notice_actions_center_their_ink() {
                     Vec::new(),
                 );
             h.run();
-            let mut texts = Vec::new();
-            for clipped in &h.output().shapes {
-                text_shapes(&clipped.shape, &mut texts);
-            }
+            let texts = text_shapes(&h);
             let image = h.render().unwrap();
-            for (label, rect) in h.state() {
-                let text = texts
+            let text_for = |label: &str| {
+                texts
                     .iter()
-                    .find(|text| text.galley.text() == *label)
-                    .unwrap();
+                    .find(|text| text.galley.text() == label)
+                    .unwrap()
+            };
+            for (label, rect) in h.state() {
+                let text = text_for(label);
+                let format = text.galley.job.sections[0].format.clone();
+                let capital = h.ctx.fonts_mut(|fonts| {
+                    fonts.layout_job(LayoutJob::simple_format('H'.into(), format))
+                });
                 let bounds = text.visual_bounding_rect();
-                let geometry = (bounds.center().y - rect.center().y).abs() * ppp;
+                let center = rect.center().y * ppp;
+                let cap_center = capital.mesh_bounds.center().y;
+                let geometry = ((text.pos.y + cap_center) * ppp - center).abs();
                 assert!(
                     geometry <= 0.501,
-                    "{ppp}x {label}: ink geometry {geometry}px"
+                    "{ppp}x {label}: capital offset {geometry}px"
                 );
+                assert!(bounds.bottom() < rect.bottom(), "{ppp}x {label}: clipped");
                 let crop = bounds.expand(2.0);
                 let x0 = (crop.left() * ppp).floor().max(0.0) as u32;
                 let x1 = (crop.right() * ppp).ceil() as u32;
@@ -145,24 +208,27 @@ fn painted_labels_and_notice_actions_center_their_ink() {
                     }
                 }
                 assert_ne!(top, u32::MAX, "{label}: visible ink");
-                let offset = ((top + bottom + 1) as f32 / 2.0 - rect.center().y * ppp).abs();
-                assert!(offset <= 1.0, "{ppp}x {label}: raster offset {offset}px");
+                let raster = (top + bottom + 1) as f32 / 2.0;
+                let ink_shift = (text.galley.mesh_bounds.center().y - cap_center) * ppp;
+                let offset = (raster - (center + ink_shift)).abs();
+                let tolerance = if *label == "H" { 0.5 } else { 1.0 };
+                assert!(
+                    offset <= tolerance,
+                    "{ppp}x {label}: raster offset {offset}px"
+                );
             }
-            let ink_center = |label: &str| {
-                texts
-                    .iter()
-                    .find(|text| text.galley.text() == label)
-                    .unwrap()
-                    .visual_bounding_rect()
-                    .center()
-                    .y
-            };
-            for (message, action) in [
+            for (left, right) in [
+                ("All", "Images"),
+                ("Inspector", "Effects"),
+                ("Snap to Grid", "Ctrl+G"),
                 ("Export finished.", "Open"),
                 ("An update is ready to install.", "Restart"),
             ] {
-                let offset = (ink_center(message) - ink_center(action)).abs();
-                assert!(offset <= 1.0, "{ppp}x {message}/{action}: {offset}pt");
+                assert_eq!(
+                    baseline_px(text_for(left)),
+                    baseline_px(text_for(right)),
+                    "{ppp}x {left}/{right}"
+                );
             }
             assert!(
                 (h.state()[3].1.width() - 179.0).abs() <= 1.0,
@@ -172,7 +238,7 @@ fn painted_labels_and_notice_actions_center_their_ink() {
         }
     }
     println!(
-        "PASSED ink centering: 15 labels, geometry <=0.5px, raster <=1px; notice/action rows <=1pt; segment width 179 +/-1pt; 1280x800/1920x1080 at 100%/150%"
+        "PASSED 15 labels with capital centers within 0.5px, raster within 1px, drawn H within 0.5px, equal pill/tab/menu/notice baselines and segment width 179 +/-1pt at 1280x800/1920x1080 and 100%/125%/150%"
     );
 }
 

@@ -394,7 +394,7 @@ impl Widget for Breadcrumb<'_> {
         let x = chevron.x + size::icon() / 2.0 + space::S4;
         let room = (row.right() - x).max(0.0);
         let title = fit_text(ui, self.title, theme::body_strong(), color::ink(), room);
-        let pos = text_pos(&title, x, y);
+        let pos = text_pos(ui, &title, x, y);
         paint_fit(ui, pos, title, color::ink());
         response
     }
